@@ -17,6 +17,7 @@ import {
 } from "./plan.service";
 
 import {
+  getRazorpaySubscription,
   razorpayRequest,
 } from "./razorpay";
 
@@ -280,8 +281,12 @@ export async function createRazorpaySubscription(
    * An active trial is intentionally allowed to
    * convert immediately to a paid subscription.
    *
-   * Pending, active, and past-due subscriptions
-   * continue to block a new initial checkout.
+   * A local PENDING subscription may resume the
+   * existing Razorpay checkout when the provider
+   * subscription is still in the created state.
+   *
+   * Active and past-due subscriptions continue to
+   * block a new initial checkout.
    */
   const existingSubscription =
     await prisma.subscription.findFirst({
@@ -301,13 +306,116 @@ export async function createRazorpaySubscription(
       },
     });
 
+  /*
+   * Resolve the single ROOTYM SaaS paid plan
+   * for the selected billing interval before the
+   * PENDING resume path so plan matching can use
+   * the same configured Razorpay plan ID.
+   */
+  const plan =
+    await getRootymPaidPlan(
+      input.billingInterval
+    );
+
+  if (!plan.razorpayPlanId) {
+    throw new Error(
+      `The ROOTYM ${input.billingInterval.toLowerCase()} plan is not connected to a Razorpay plan.`
+    );
+  }
+
   if (
     existingSubscription?.status ===
     SubscriptionStatus.PENDING
   ) {
-    throw new Error(
-      "This workspace already has a pending payment subscription."
-    );
+    if (
+      !existingSubscription.razorpaySubscriptionId
+    ) {
+      throw new Error(
+        "This workspace has a pending payment subscription that is not connected to Razorpay. Please contact support."
+      );
+    }
+
+    if (
+      existingSubscription.billingInterval !==
+      input.billingInterval
+    ) {
+      throw new Error(
+        `This workspace already has a pending ${
+          existingSubscription.billingInterval?.toLowerCase() ??
+          "unknown"
+        } payment subscription. Complete or abandon that checkout before switching billing intervals.`
+      );
+    }
+
+    const razorpaySubscription =
+      await getRazorpaySubscription(
+        existingSubscription.razorpaySubscriptionId
+      );
+
+    if (
+      !razorpaySubscription.id ||
+      razorpaySubscription.id !==
+        existingSubscription.razorpaySubscriptionId
+    ) {
+      throw new Error(
+        "The pending Razorpay subscription could not be verified."
+      );
+    }
+
+    if (
+      !razorpaySubscription.plan_id ||
+      razorpaySubscription.plan_id !==
+        plan.razorpayPlanId
+    ) {
+      throw new Error(
+        "The pending Razorpay subscription plan does not match the selected ROOTYM billing plan."
+      );
+    }
+
+    if (razorpaySubscription.status !== "created") {
+      throw new Error(
+        `This workspace already has a pending payment subscription that cannot be resumed automatically. Current Razorpay status: ${
+          razorpaySubscription.status ?? "unknown"
+        }. Please contact support if payment was already completed.`
+      );
+    }
+
+    const subscription =
+      await prisma.subscription.findFirst({
+        where: {
+          id: existingSubscription.id,
+          tenantId: input.tenantId,
+          status:
+            SubscriptionStatus.PENDING,
+        },
+        include: {
+          plan: true,
+          tenant: true,
+        },
+      });
+
+    if (!subscription) {
+      throw new Error(
+        "This workspace already has a pending payment subscription."
+      );
+    }
+
+    return {
+      subscription,
+
+      razorpay: {
+        subscriptionId:
+          existingSubscription.razorpaySubscriptionId,
+
+        customerId:
+          existingSubscription.razorpayCustomerId ??
+          razorpaySubscription.customer_id ??
+          "",
+
+        status:
+          razorpaySubscription.status,
+      },
+    };
   }
 
   if (
@@ -335,21 +443,6 @@ export async function createRazorpaySubscription(
     SubscriptionStatus.TRIALING
       ? existingSubscription
       : null;
-
-  /*
-   * Resolve the single ROOTYM SaaS paid plan
-   * for the selected billing interval.
-   */
-  const plan =
-    await getRootymPaidPlan(
-      input.billingInterval
-    );
-
-  if (!plan.razorpayPlanId) {
-    throw new Error(
-      `The ROOTYM ${input.billingInterval.toLowerCase()} plan is not connected to a Razorpay plan.`
-    );
-  }
 
   /*
    * Resolve the Razorpay customer associated
