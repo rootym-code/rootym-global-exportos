@@ -25,8 +25,27 @@ import BillingCheckout from "./components/BillingCheckout";
 import BillingPlanChangeButton from "./components/BillingPlanChangeButton";
 import BillingSubscriptionManager from "./components/BillingSubscriptionManager";
 
-const MONTHLY_PRICE = 15999;
-const ANNUAL_PRICE = 189999;
+async function getCurrentPricing() {
+  const [monthlyPlan, annualPlan] = await Promise.all([
+    prisma.plan.findUnique({
+      where: { code: "ROOTYM_MONTHLY" },
+      select: { amount: true },
+    }),
+    prisma.plan.findUnique({
+      where: { code: "ROOTYM_ANNUAL" },
+      select: { amount: true },
+    }),
+  ]);
+
+  if (!monthlyPlan || !annualPlan) {
+    throw new Error("ROOTYM subscription pricing plans not found in database.");
+  }
+
+  return {
+    monthly: monthlyPlan.amount,
+    annual: annualPlan.amount,
+  };
+}
 
 async function getSession() {
   const cookieStore = await cookies();
@@ -184,7 +203,7 @@ export default async function BillingPage() {
       "/login?error=account_inactive",
     );
   }
-
+  const pricing = await getCurrentPricing();
   const subscription =
     membership.tenant.subscriptions[0] ??
     null;
@@ -445,14 +464,12 @@ export default async function BillingPage() {
                     )}
                   </div>
                 </div>
-
                 <div className="mt-5">
                   <span className="text-4xl font-bold tracking-tight">
                     {formatCurrency(
-                      MONTHLY_PRICE,
+                      	pricing.monthly,
                     )}
                   </span>
-
                   <span className="ml-2 text-sm text-slate-500">
                     / month
                   </span>
@@ -494,7 +511,7 @@ export default async function BillingPage() {
                       !planChange)) && (
                     <BillingCheckout
                       billingInterval="MONTHLY"
-                      price={MONTHLY_PRICE}
+                      price={pricing.monthly}
                       disabled={
                         checkoutDisabled
                       }
@@ -541,7 +558,7 @@ export default async function BillingPage() {
                 <div className="mt-5">
                   <span className="text-4xl font-bold tracking-tight">
                     {formatCurrency(
-                      ANNUAL_PRICE,
+                      pricing.annual,
                     )}
                   </span>
 
@@ -590,7 +607,7 @@ export default async function BillingPage() {
                       !planChange)) && (
                     <BillingCheckout
                       billingInterval="ANNUAL"
-                      price={ANNUAL_PRICE}
+                      price={pricing.annual}
                       disabled={
                         checkoutDisabled
                       }

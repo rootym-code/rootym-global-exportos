@@ -18,6 +18,7 @@ import {
   ClipboardCheck,
   CreditCard,
   ReceiptText,
+  DollarSign,
   Sparkles,
 } from "lucide-react";
 
@@ -165,6 +166,11 @@ const navigationGroups: NavigationGroup[] = [
       },
 
       {
+        title: "Subscription Pricing",
+        href: "/admin/billing/pricing",
+        icon: DollarSign,
+      },
+            {
         title: "Tax & GST",
         href: "/admin/billing/tax",
         icon: ReceiptText,

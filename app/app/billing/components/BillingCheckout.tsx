@@ -825,11 +825,6 @@ export default function BillingCheckout({
                   : "Monthly"
               }`}
       </button>
-
-      <p className="text-center text-xs font-medium text-emerald-600">
-      Razorpay Live Mode
-      </p>
-
       <p className="text-center text-xs text-slate-500">
         {formatCurrency(price)}{" "}
         {billingInterval === "ANNUAL"

@@ -35,47 +35,47 @@ model WhatsAppMessage {
 }
 
 model Inquiry {
-  id               String                 @id @default(cuid())
-  companyName      String
-  contactPerson    String
-  email            String
-  phone            String?
-  country          String
+  id                String                    @id @default(cuid())
+  companyName       String
+  contactPerson     String
+  email             String
+  phone             String?
+  country           String
   /// Product name snapshot submitted by customer.
   /// Kept for legacy compatibility and historical display.
-  product          String
-  quantity         String?
-  message          String
-  status           InquiryStatus          @default(NEW)
-  priority         InquiryPriority        @default(MEDIUM)
+  product           String
+  quantity          String?
+  message           String
+  status            InquiryStatus             @default(NEW)
+  priority          InquiryPriority           @default(MEDIUM)
   /// Source of inquiry
-  source           String?                @default("Website")
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  source            String?                   @default("Website")
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
   /// Human-readable inquiry number
-  inquiryNumber    String                 @unique
-    /// Idempotency key for explicit buyer quotation submissions.
+  inquiryNumber     String                    @unique
+  /// Idempotency key for explicit buyer quotation submissions.
   /// Nullable for legacy inquiries and existing workflows.
-  submissionKey    String?                @unique
+  submissionKey     String?                   @unique
   /// Request metadata
-  ipAddress        String?
-  unit             String?
-  userAgent        String?
-  salesStage       SalesStage             @default(NEW)
+  ipAddress         String?
+  unit              String?
+  userAgent         String?
+  salesStage        SalesStage                @default(NEW)
   /// Website ownership for customer-originated inquiries.
   /// Nullable for legacy inquiries during the initial backfill.
-  websiteId        String?
+  websiteId         String?
   /// Optional link to the Website Product master.
   /// Nullable so existing/legacy inquiries remain valid.
-  productId        String?
-  followUps        FollowUp[]
-  linkedProduct    Product?               @relation("InquiryProduct", fields: [productId], references: [id])
+  productId         String?
+  followUps         FollowUp[]
+  linkedProduct     Product?                  @relation("InquiryProduct", fields: [productId], references: [id])
   requestedProducts InquiryRequestedProduct[]
-  website          Website?               @relation(fields: [websiteId], references: [id])
-  notes            InquiryNote[]
-  statusHistory    InquiryStatusHistory[]
-  quotes           Quote[]
-  whatsappMessages WhatsAppMessage[]
+  website           Website?                  @relation(fields: [websiteId], references: [id])
+  notes             InquiryNote[]
+  statusHistory     InquiryStatusHistory[]
+  quotes            Quote[]
+  whatsappMessages  WhatsAppMessage[]
 
   @@index([websiteId])
   @@index([productId])
@@ -173,27 +173,29 @@ model WhatsAppAttachment {
 }
 
 model Admin {
-  id                     String                       @id @default(cuid())
-  name                   String
-  email                  String                       @unique
-  password               String
-  createdAt              DateTime                     @default(now())
-  updatedAt              DateTime                     @updatedAt
-  isActive               Boolean                      @default(true)
-  lastLogin              DateTime?
-  role                   AdminRole                    @default(SUPER_ADMIN)
-  activities             Activity[]                   @relation("ActivityPerformedBy")
-  assignedFollowUps      FollowUp[]                   @relation("AssignedFollowUps")
-  completedFollowUps     FollowUp[]                   @relation("CompletedFollowUps")
-  inquiryNotes           InquiryNote[]
-  statusChanges          InquiryStatusHistory[]
-  createdQuotes          Quote[]                      @relation("QuoteCreatedBy")
-  updatedQuotes          Quote[]                      @relation("QuoteUpdatedBy")
-  supportMessages        SupportMessage[]
-  assignedSupportTickets SupportTicket[]              @relation("SupportTicketAssignedTo")
-  closedSupportTickets   SupportTicket[]              @relation("SupportTicketClosedBy")
-  resolvedSupportTickets SupportTicket[]              @relation("SupportTicketResolvedBy")
-  supportStatusChanges   SupportTicketStatusHistory[]
+  id                         String                       @id @default(cuid())
+  name                       String
+  email                      String                       @unique
+  password                   String
+  createdAt                  DateTime                     @default(now())
+  updatedAt                  DateTime                     @updatedAt
+  isActive                   Boolean                      @default(true)
+  lastLogin                  DateTime?
+  role                       AdminRole                    @default(SUPER_ADMIN)
+  activities                 Activity[]                   @relation("ActivityPerformedBy")
+  assignedFollowUps          FollowUp[]                   @relation("AssignedFollowUps")
+  completedFollowUps         FollowUp[]                   @relation("CompletedFollowUps")
+  inquiryNotes               InquiryNote[]
+  statusChanges              InquiryStatusHistory[]
+  subscriptionPricingChanges SubscriptionPricingAudit[]
+  subscriptionPlanIdChanges  SubscriptionPlanIdAudit[]
+  createdQuotes              Quote[]                      @relation("QuoteCreatedBy")
+  updatedQuotes              Quote[]                      @relation("QuoteUpdatedBy")
+  supportMessages            SupportMessage[]
+  assignedSupportTickets     SupportTicket[]              @relation("SupportTicketAssignedTo")
+  closedSupportTickets       SupportTicket[]              @relation("SupportTicketClosedBy")
+  resolvedSupportTickets     SupportTicket[]              @relation("SupportTicketResolvedBy")
+  supportStatusChanges       SupportTicketStatusHistory[]
 }
 
 model FollowUp {
@@ -262,28 +264,28 @@ model Product {
   heightCm Decimal? @db.Decimal(10, 2)
 
   defaultUnit             String
-  minOrderQty             Decimal?              @db.Decimal(18, 3)
-  maxOrderQty             Decimal?              @db.Decimal(18, 3)
-  status                  ProductStatus         @default(DRAFT)
-  onlinePurchaseEnabled   Boolean               @default(false)
-  createdAt               DateTime              @default(now())
-  updatedAt               DateTime              @updatedAt
+  minOrderQty             Decimal?                  @db.Decimal(18, 3)
+  maxOrderQty             Decimal?                  @db.Decimal(18, 3)
+  status                  ProductStatus             @default(DRAFT)
+  onlinePurchaseEnabled   Boolean                   @default(false)
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
   featuredImageId         String?
   /// Website ownership. Every Product belongs to exactly one Website.
   websiteId               String
   /// Optional Website-scoped buyer specification document.
   specificationDocumentId String?
-  inquiries               Inquiry[]             @relation("InquiryProduct")
-    requestedInquiries      InquiryRequestedProduct[]
-  featuredImage           Media?                @relation("ProductFeaturedImage", fields: [featuredImageId], references: [id])
-  specificationDocument   Media?                @relation("ProductSpecificationDocument", fields: [specificationDocumentId], references: [id])
-  website                 Website               @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  inquiries               Inquiry[]                 @relation("InquiryProduct")
+  requestedInquiries      InquiryRequestedProduct[]
+  featuredImage           Media?                    @relation("ProductFeaturedImage", fields: [featuredImageId], references: [id])
+  specificationDocument   Media?                    @relation("ProductSpecificationDocument", fields: [specificationDocumentId], references: [id])
+  website                 Website                   @relation(fields: [websiteId], references: [id], onDelete: Cascade)
   pricing                 ProductPricing[]
   proformaInvoiceItems    ProformaInvoiceItem[]
   quoteItems              QuoteItem[]
   storeOrderItems         StoreOrderItem[]
   /// Optional GST rate for domestic storefront sales; configure after classification.
-  storeGstRate            Decimal?              @db.Decimal(5, 2)
+  storeGstRate            Decimal?                  @db.Decimal(5, 2)
 
   @@unique([websiteId, sku])
   @@unique([websiteId, slug])
@@ -2096,23 +2098,23 @@ enum StorePaymentEnvironment {
 /// Website-scoped online store settings.
 /// Online sales remain disabled until explicitly activated.
 model StoreSettings {
-  id                   String   @id @default(cuid())
-  websiteId            String   @unique
-  storeEnabled         Boolean  @default(false)
-  cartEnabled          Boolean  @default(false)
-  guestCheckoutEnabled Boolean  @default(true)
-  defaultCurrency      String   @default("INR")
-  shippingMode         String   @default("MANUAL")
-    /// Tenant-specific Delhivery pickup PIN.
-  pickupPin                    String?
+  id                         String   @id @default(cuid())
+  websiteId                  String   @unique
+  storeEnabled               Boolean  @default(false)
+  cartEnabled                Boolean  @default(false)
+  guestCheckoutEnabled       Boolean  @default(true)
+  defaultCurrency            String   @default("INR")
+  shippingMode               String   @default("MANUAL")
+  /// Tenant-specific Delhivery pickup PIN.
+  pickupPin                  String?
   /// Encrypted Delhivery API token. Never store plaintext credentials.
-  encryptedDelhiveryApiToken   String?
+  encryptedDelhiveryApiToken String?
   /// Configuration only; no calculations are activated by this flag.
-  shippingEnabled      Boolean  @default(false)
+  shippingEnabled            Boolean  @default(false)
   /// Configuration only; no tax calculations are activated by this flag.
-  taxEnabled           Boolean  @default(false)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  taxEnabled                 Boolean  @default(false)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
 
   website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
 
@@ -2122,24 +2124,24 @@ model StoreSettings {
 /// Separate merchant payment configuration for storefront transactions.
 /// Secret fields store encrypted values only, never plaintext credentials.
 model StorePaymentConfiguration {
-  id                     String    @id @default(cuid())
-  websiteId              String    @unique
-  provider               String    @default("RAZORPAY")
-  environment            String    @default("TEST")
-  publicKeyId            String?
-  encryptedKeySecret     String?
-  encryptedWebhookSecret String?
-  paymentsEnabled        Boolean   @default(false)
-  verifiedAt             DateTime?
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  id                         String    @id @default(cuid())
+  websiteId                  String    @unique
+  provider                   String    @default("RAZORPAY")
+  environment                String    @default("TEST")
+  publicKeyId                String?
+  encryptedKeySecret         String?
+  encryptedWebhookSecret     String?
+  paymentsEnabled            Boolean   @default(false)
+  verifiedAt                 DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
   // Separate LIVE credentials so switching environments preserves TEST setup.
   livePublicKeyId            String?
   liveEncryptedKeySecret     String?
   liveEncryptedWebhookSecret String?
   livePaymentsEnabled        Boolean   @default(false)
   liveVerifiedAt             DateTime?
-  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  website                    Website   @relation(fields: [websiteId], references: [id], onDelete: Cascade)
 
   @@index([provider, environment])
   @@index([paymentsEnabled])
@@ -2302,4 +2304,41 @@ model StoreTaxProfile {
   updatedAt              DateTime @updatedAt
 
   website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+}
+
+model SubscriptionPricingAudit {
+  id               String          @id @default(cuid())
+  planCode         String
+  billingInterval  BillingInterval
+  oldAmount        Int
+  newAmount        Int
+  currency         String          @default("INR")
+  changedByAdminId String?
+  changedByName    String
+  changedByEmail   String
+  createdAt        DateTime        @default(now())
+
+  changedByAdmin Admin? @relation(fields: [changedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([planCode, createdAt])
+  @@index([billingInterval, createdAt])
+  @@index([changedByAdminId])
+}
+
+model SubscriptionPlanIdAudit {
+  id                String          @id @default(cuid())
+  planCode          String
+  billingInterval   BillingInterval
+  oldRazorpayPlanId String?
+  newRazorpayPlanId String
+  changedByAdminId  String?
+  changedByName     String
+  changedByEmail    String
+  createdAt         DateTime        @default(now())
+
+  changedByAdmin Admin? @relation(fields: [changedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([planCode, createdAt])
+  @@index([billingInterval, createdAt])
+  @@index([changedByAdminId])
 }

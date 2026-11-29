@@ -41,9 +41,38 @@ import {
   SubscriptionStatus,
 } from "@/lib/generated/prisma";
 
-const MONTHLY_PRICE = 15999;
-const ANNUAL_PRICE = 189999;
+async function getCurrentPricing() {
+  try {
+    const [monthlyPlan, annualPlan] = await Promise.all([
+      prisma.plan.findUnique({
+        where: { code: "ROOTYM_MONTHLY" },
+        select: { amount: true, currency: true },
+      }),
+      prisma.plan.findUnique({
+        where: { code: "ROOTYM_ANNUAL" },
+        select: { amount: true, currency: true },
+      }),
+    ]);
 
+    return {
+      monthly:
+        monthlyPlan?.currency === "INR"
+          ? monthlyPlan.amount
+          : null,
+      annual:
+        annualPlan?.currency === "INR"
+          ? annualPlan.amount
+          : null,
+    };
+  } catch (error) {
+    console.error("Failed to load SaaS pricing:", error);
+
+    return {
+      monthly: null,
+      annual: null,
+    };
+  }
+}
 async function getSession() {
   const cookieStore = await cookies();
 
@@ -249,7 +278,7 @@ export default async function AppPage() {
       "/login?error=account_inactive"
     );
   }
-
+  const pricing = await getCurrentPricing();
   /*
    * Capture the authenticated tenant id after the membership
    * guard. Server actions are separately type-checked, so using
@@ -739,16 +768,22 @@ export default async function AppPage() {
                 </div>
 
                 <div className="mt-6">
+  {pricing.monthly !== null ? (
+    <>
+      <span className="text-3xl font-bold">
+        {formatCurrency(pricing.monthly)}
+      </span>
 
-                  <span className="text-3xl font-bold">
-                    {formatCurrency(MONTHLY_PRICE)}
-                  </span>
-
-                  <span className="ml-2 text-sm text-slate-500">
-                    / month
-                  </span>
-
-                </div>
+      <span className="ml-2 text-sm text-slate-500">
+        / month
+      </span>
+    </>
+  ) : (
+    <span className="text-lg font-semibold text-amber-600">
+      Pricing temporarily unavailable
+    </span>
+  )}
+</div>
 
                 <p className="mt-3 text-sm text-slate-500">
                   Flexible monthly billing through Razorpay.
@@ -801,16 +836,22 @@ export default async function AppPage() {
                 </div>
 
                 <div className="mt-6">
+  {pricing.annual !== null ? (
+    <>
+      <span className="text-3xl font-bold">
+        {formatCurrency(pricing.annual)}
+      </span>
 
-                  <span className="text-3xl font-bold">
-                    {formatCurrency(ANNUAL_PRICE)}
-                  </span>
-
-                  <span className="ml-2 text-sm text-slate-500">
-                    / year
-                  </span>
-
-                </div>
+      <span className="ml-2 text-sm text-slate-500">
+        / year
+      </span>
+    </>
+  ) : (
+    <span className="text-lg font-semibold text-amber-600">
+      Pricing temporarily unavailable
+    </span>
+  )}
+</div>
 
                 <p className="mt-3 text-sm text-slate-500">
                   One annual payment through Razorpay.

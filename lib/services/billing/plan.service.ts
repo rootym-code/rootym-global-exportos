@@ -70,20 +70,7 @@ export async function ensureRootymPaidPlans() {
       where: {
         code: ROOTYM_PLAN_CODES.MONTHLY,
       },
-      update: {
-        name: "ROOTYM SaaS Monthly",
-        description:
-          "ROOTYM SaaS monthly subscription.",
-        type: PlanType.PAID,
-        billingInterval:
-          BillingInterval.MONTHLY,
-        amount:
-          ROOTYM_PRICING.MONTHLY.amount,
-        currency:
-          ROOTYM_PRICING.MONTHLY.currency,
-        trialDays: 0,
-        isActive: true,
-      },
+      update: {},
       create: {
         code: ROOTYM_PLAN_CODES.MONTHLY,
         name: "ROOTYM SaaS Monthly",
@@ -106,20 +93,7 @@ export async function ensureRootymPaidPlans() {
       where: {
         code: ROOTYM_PLAN_CODES.ANNUAL,
       },
-      update: {
-        name: "ROOTYM SaaS Annual",
-        description:
-          "ROOTYM SaaS annual subscription.",
-        type: PlanType.PAID,
-        billingInterval:
-          BillingInterval.ANNUAL,
-        amount:
-          ROOTYM_PRICING.ANNUAL.amount,
-        currency:
-          ROOTYM_PRICING.ANNUAL.currency,
-        trialDays: 0,
-        isActive: true,
-      },
+      update: {},
       create: {
         code: ROOTYM_PLAN_CODES.ANNUAL,
         name: "ROOTYM SaaS Annual",
@@ -146,21 +120,40 @@ export async function ensureRootymPaidPlans() {
 export async function getRootymPaidPlan(
   billingInterval: BillingInterval
 ) {
-  const plan =
-    await prisma.plan.findFirst({
-      where: {
-        type: PlanType.PAID,
-        billingInterval,
-        isActive: true,
-      },
-      orderBy: {
-        createdAt: "asc",
-      },
-    });
+  const planCode =
+    billingInterval === BillingInterval.MONTHLY
+      ? ROOTYM_PLAN_CODES.MONTHLY
+      : billingInterval === BillingInterval.ANNUAL
+        ? ROOTYM_PLAN_CODES.ANNUAL
+        : null;
+
+  if (!planCode) {
+    throw new Error(
+      `Unsupported ROOTYM billing interval: ${billingInterval}`
+    );
+  }
+
+  const plan = await prisma.plan.findUnique({
+    where: {
+      code: planCode,
+    },
+  });
 
   if (!plan) {
     throw new Error(
       `ROOTYM ${billingInterval.toLowerCase()} billing plan is not configured.`
+    );
+  }
+
+  if (!plan.isActive || plan.type !== PlanType.PAID) {
+    throw new Error(
+      `ROOTYM ${billingInterval.toLowerCase()} billing plan is inactive or invalid.`
+    );
+  }
+
+  if (plan.billingInterval !== billingInterval) {
+    throw new Error(
+      `ROOTYM ${billingInterval.toLowerCase()} billing plan has an interval mismatch.`
     );
   }
 
@@ -178,7 +171,6 @@ export async function getRootymPaidPlan(
 
   return plan;
 }
-
 export async function getRootymPlanByCode(
   code: string
 ) {
