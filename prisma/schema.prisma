@@ -189,6 +189,7 @@ model Admin {
   statusChanges              InquiryStatusHistory[]
   subscriptionPricingChanges SubscriptionPricingAudit[]
   subscriptionPlanIdChanges  SubscriptionPlanIdAudit[]
+  razorpayPlanIdChanges      RazorpayPlanIdAudit[]
   createdQuotes              Quote[]                      @relation("QuoteCreatedBy")
   updatedQuotes              Quote[]                      @relation("QuoteUpdatedBy")
   supportMessages            SupportMessage[]
@@ -2313,6 +2314,24 @@ model SubscriptionPricingAudit {
   oldAmount        Int
   newAmount        Int
   currency         String          @default("INR")
+  changedByAdminId String?
+  changedByName    String
+  changedByEmail   String
+  createdAt        DateTime        @default(now())
+
+  changedByAdmin Admin? @relation(fields: [changedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([planCode, createdAt])
+  @@index([billingInterval, createdAt])
+  @@index([changedByAdminId])
+}
+
+model RazorpayPlanIdAudit {
+  id               String          @id @default(cuid())
+  planCode         String
+  billingInterval  BillingInterval
+  oldPlanId        String?
+  newPlanId        String
   changedByAdminId String?
   changedByName    String
   changedByEmail   String

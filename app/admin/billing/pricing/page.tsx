@@ -56,7 +56,13 @@ export default function SubscriptionPricingPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
+  const [planIdModal, setPlanIdModal] = useState<BillingInterval | null>(null);
+  const [planIdValidating, setPlanIdValidating] = useState(false);
+  const [newPlanId, setNewPlanId] = useState("");
+  const [planIdModalError, setPlanIdModalError] = useState<string | null>(null);
+  const [planIdModalMessage, setPlanIdModalMessage] = useState<string | null>(null);
+  const [planIdSaving, setPlanIdSaving] = useState(false);
+const [planIdValidated, setPlanIdValidated] = useState(false);
   async function loadPricing() {
     try {
       setLoading(true);
@@ -171,7 +177,99 @@ export default function SubscriptionPricingPage() {
       setSaving(false);
     }
   }
-
+  function validateNewPlanId(value: string) {
+    const trimmed = value.trim();
+  
+    if (!trimmed) {
+      return "Please enter a Razorpay Plan ID.";
+    }
+  
+    if (!/^plan_[A-Za-z0-9]+$/.test(trimmed)) {
+      return "Plan ID must start with 'plan_' and contain only letters and numbers after it.";
+    }
+  
+    if (trimmed.length > 100) {
+      return "Plan ID is too long.";
+    }
+  
+    const currentPlanId =
+      planIdModal === "MONTHLY"
+        ? pricing?.monthly.razorpayPlanId
+        : pricing?.annual.razorpayPlanId;
+  
+    if (trimmed === currentPlanId) {
+      return "The new Plan ID is identical to the current Plan ID.";
+    }
+  
+    return null;
+  }
+  async function saveNewPlanId() {
+    if (!planIdModal || !planIdValidated || planIdSaving) return;
+  
+    const trimmedPlanId = newPlanId.trim();
+    const interval = planIdModal;
+  
+    const currentPlanId =
+      interval === "MONTHLY"
+        ? pricing?.monthly.razorpayPlanId
+        : pricing?.annual.razorpayPlanId;
+  
+    const confirmed = window.confirm(
+      `Confirm Razorpay Plan ID replacement?\n\nBilling: ${
+        interval === "MONTHLY" ? "Monthly" : "Annual"
+      }\n\nOld ID: ${currentPlanId || "Not configured"}\nNew ID: ${trimmedPlanId}\n\nThis will affect new subscriptions using this plan. Existing subscriptions will remain unchanged.`
+    );
+  
+    if (!confirmed) return;
+  
+    try {
+      setPlanIdSaving(true);
+      setPlanIdModalError(null);
+      setPlanIdModalMessage(null);
+  
+      const response = await fetch(
+        "/api/admin/billing/pricing/replace-plan-id",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            billingInterval: interval,
+            razorpayPlanId: trimmedPlanId,
+          }),
+        }
+      );
+  
+      const result = await response.json();
+  
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Unable to replace Razorpay Plan ID."
+        );
+      }
+  
+      setPlanIdModalMessage(
+        result.message || "Razorpay Plan ID replaced successfully."
+      );
+  
+      await loadPricing();
+  
+      setPlanIdModal(null);
+      setNewPlanId("");
+      setPlanIdValidated(false);
+      setPlanIdModalError(null);
+      setPlanIdModalMessage(null);
+    } catch (saveError) {
+      setPlanIdModalError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save Razorpay Plan ID."
+      );
+    } finally {
+      setPlanIdSaving(false);
+    }
+  }
   function resetChanges() {
     if (!pricing) return;
     setMonthlyAmount(String(pricing.monthly.amount));
@@ -325,11 +423,19 @@ export default function SubscriptionPricingPage() {
   </div>
 
   <button
-    type="button"
-    className="mt-3 inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-  >
-    Replace Plan ID
-  </button>
+  type="button"
+  onClick={() => {
+    setPlanIdModal("MONTHLY");
+    setNewPlanId("");
+    setPlanIdModalError(null);
+    setPlanIdModalMessage(null);
+    setPlanIdValidated(false);
+    setPlanIdSaving(false);
+  }}
+  className="mt-3 inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+>
+  Replace Plan ID
+</button>
 </div>
 
         </div>
@@ -405,11 +511,19 @@ export default function SubscriptionPricingPage() {
   </div>
 
   <button
-    type="button"
-    className="mt-3 inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-  >
-    Replace Plan ID
-  </button>
+  type="button"
+  onClick={() => {
+    setPlanIdModal("ANNUAL");
+    setNewPlanId("");
+    setPlanIdModalError(null);
+    setPlanIdModalMessage(null);
+    setPlanIdValidated(false);
+    setPlanIdSaving(false);
+  }}
+  className="mt-3 inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+>
+  Replace Plan ID
+</button>
 </div>
         </div>
       </div>
@@ -499,6 +613,144 @@ export default function SubscriptionPricingPage() {
           </div>
         )}
       </div>
+            {/* Replace Razorpay Plan ID Modal - UI only */}
+            {planIdModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold text-gray-900">
+              Replace Razorpay Plan ID
+            </h2>
+
+            <p className="mt-1 text-sm text-gray-500">
+              {planIdModal === "MONTHLY" ? "Monthly Plan" : "Annual Plan"}
+            </p>
+
+            <div className="mt-5">
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Current Plan ID
+              </label>
+
+              <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 break-all">
+                {planIdModal === "MONTHLY"
+                  ? pricing.monthly.razorpayPlanId || "Not configured"
+                  : pricing.annual.razorpayPlanId || "Not configured"}
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label
+                htmlFor="newRazorpayPlanId"
+                className="mb-2 block text-sm font-medium text-gray-700"
+              >
+                New Razorpay Plan ID
+              </label>
+
+              <input
+                id="newRazorpayPlanId"
+                type="text"
+                value={newPlanId}
+                onChange={(e) => {
+                  setNewPlanId(e.target.value);
+                  setPlanIdModalError(null);
+                  setPlanIdModalMessage(null);
+                  setPlanIdValidated(false);
+                }}
+                placeholder="plan_XXXXXXXXXXXX"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-green-600 focus:ring-2 focus:ring-green-100"
+              />
+            </div>
+
+            {planIdModalError && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {planIdModalError}
+              </div>
+            )}
+
+            {planIdModalMessage && (
+              <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
+                {planIdModalMessage}
+              </div>
+            )}
+
+            <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              This is a validation preview only. The Plan ID will not be saved or
+              changed at this stage.
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlanIdModal(null);
+                  setNewPlanId("");
+                  setPlanIdModalError(null);
+                  setPlanIdModalMessage(null);
+                }}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={planIdValidating}
+                onClick={async () => {
+                  if (!planIdModal) return;
+                
+                  setPlanIdModalError(null);
+                  setPlanIdModalMessage(null);
+                  setPlanIdValidating(true);
+                
+                  try {
+                    const response = await fetch(
+                      "/api/admin/billing/pricing/validate-plan-id",
+                      {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                          billingInterval: planIdModal,
+                          razorpayPlanId: newPlanId,
+                        }),
+                      },
+                    );
+                
+                    const result = await response.json();
+                
+                    if (!response.ok || !result.success) {
+                      setPlanIdModalError(
+                        result.message || "Plan ID validation failed.",
+                      );
+                      return;
+                    }
+                
+                    setPlanIdModalMessage(result.message);
+                    setPlanIdValidated(true);
+                  } catch {
+                    setPlanIdModalError(
+                      "Unable to connect to the validation service. Please try again.",
+                    );
+                  } finally {
+                    setPlanIdValidating(false);
+                  }
+                }}
+                className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800"
+              >
+                {planIdValidating ? "Validating..." : "Validate ID"}
+              </button>
+              <button
+  type="button"
+  onClick={() => void saveNewPlanId()}
+  disabled={!planIdValidated || planIdSaving || planIdValidating}
+  className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-40"
+>
+  {planIdSaving ? "Replacing..." : "Replace Plan ID"}
+</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
