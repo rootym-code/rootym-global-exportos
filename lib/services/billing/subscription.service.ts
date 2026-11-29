@@ -312,7 +312,9 @@ export async function createRazorpaySubscription(
 
   if (
     existingSubscription?.status ===
-    SubscriptionStatus.ACTIVE
+      SubscriptionStatus.ACTIVE &&
+    existingSubscription.currentPeriodEnd &&
+    existingSubscription.currentPeriodEnd > new Date()
   ) {
     throw new Error(
       "This workspace already has an active subscription. Use the plan-change flow to change billing plans."
@@ -419,7 +421,9 @@ export async function createRazorpaySubscription(
 
           if (
             latestSubscription.status ===
-            SubscriptionStatus.ACTIVE
+              SubscriptionStatus.ACTIVE &&
+            latestSubscription.currentPeriodEnd &&
+            latestSubscription.currentPeriodEnd > new Date()
           ) {
             throw new Error(
               "This workspace already has an active subscription. Use the plan-change flow to change billing plans."
