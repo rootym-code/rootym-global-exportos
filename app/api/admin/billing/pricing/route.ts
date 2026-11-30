@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const [monthlyPlan, annualPlan, history] = await Promise.all([
+    const [monthlyPlan, annualPlan, history, planIdHistory] = await Promise.all([
       prisma.plan.findUnique({
         where: { code: PLAN_CODES.MONTHLY },
       }),
@@ -68,6 +68,15 @@ export async function GET(request: NextRequest) {
         where: { code: PLAN_CODES.ANNUAL },
       }),
       prisma.subscriptionPricingAudit.findMany({
+        where: {
+          planCode: {
+            in: [PLAN_CODES.MONTHLY, PLAN_CODES.ANNUAL],
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.subscriptionPlanIdAudit.findMany({
         where: {
           planCode: {
             in: [PLAN_CODES.MONTHLY, PLAN_CODES.ANNUAL],
@@ -95,6 +104,7 @@ export async function GET(request: NextRequest) {
           monthly: formatPlan(monthlyPlan),
           annual: formatPlan(annualPlan),
           history,
+          planIdHistory,
         },
       },
       {

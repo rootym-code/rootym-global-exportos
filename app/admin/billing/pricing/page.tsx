@@ -25,11 +25,21 @@ interface PricingAudit {
   changedByEmail: string;
   createdAt: string;
 }
-
+interface PlanIdAudit {
+  id: string;
+  planCode: string;
+  billingInterval: BillingInterval;
+  oldRazorpayPlanId: string | null;
+  newRazorpayPlanId: string;
+  changedByName: string;
+  changedByEmail: string;
+  createdAt: string;
+}
 interface PricingData {
   monthly: PricingPlan;
   annual: PricingPlan;
   history: PricingAudit[];
+  planIdHistory: PlanIdAudit[];
 }
 
 function formatCurrency(amount: number, currency = "INR") {
@@ -603,6 +613,80 @@ const [planIdValidated, setPlanIdValidated] = useState(false);
                     <td className="px-4 py-3 text-gray-600">
                       <div>{item.changedByName}</div>
                       <div className="text-xs text-gray-400">
+                        {item.changedByEmail}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+            {/* Razorpay Plan ID Change History */}
+            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="border-b border-gray-200 p-5">
+          <h2 className="text-lg font-semibold text-gray-900">
+            Razorpay Plan ID Change History
+          </h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Historical records of Razorpay subscription Plan ID replacements.
+          </p>
+        </div>
+
+        {!pricing.planIdHistory || pricing.planIdHistory.length === 0 ? (
+          <div className="p-8 text-center text-sm text-gray-500">
+            No Razorpay Plan ID changes have been recorded yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200 text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-4 py-3 text-left font-medium text-gray-600">
+                    Date & Time
+                  </th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-600">
+                    Plan
+                  </th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-600">
+                    Previous Plan ID
+                  </th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-600">
+                    New Plan ID
+                  </th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-600">
+                    Admin
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-gray-200">
+                {pricing.planIdHistory.map((item) => (
+                  <tr key={item.id} className="hover:bg-gray-50">
+                    <td className="whitespace-nowrap px-4 py-3 text-gray-600">
+                      {formatDate(item.createdAt)}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-gray-900">
+                      {item.billingInterval === "MONTHLY" ? "Monthly" : "Annual"}
+                    </td>
+
+                    <td className="px-4 py-3 text-gray-600">
+                      <span className="break-all font-mono text-xs">
+                        {item.oldRazorpayPlanId ?? "—"}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3 text-gray-600">
+                      <span className="break-all font-mono text-xs">
+                        {item.newRazorpayPlanId}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3 text-gray-600">
+                      <div>{item.changedByName || "Unknown Admin"}</div>
+                      <div className="break-all text-xs text-gray-400">
                         {item.changedByEmail}
                       </div>
                     </td>
