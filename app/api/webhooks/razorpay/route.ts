@@ -2,6 +2,9 @@
  * Author: Prem Singh
  * Purpose: Receives, verifies, stores, and processes Razorpay subscription webhook events for ROOTYM SaaS billing, including immediate trial-to-paid conversion.
  */
+import {
+  getRazorpaySubscription,
+} from "@/lib/services/billing/razorpay";
 
 import {
   createHmac,
@@ -187,7 +190,9 @@ function shouldApplySubscriptionStatus(
   ) {
     return (
       newStatus ===
-      SubscriptionStatus.ACTIVE
+        SubscriptionStatus.ACTIVE ||
+      newStatus ===
+        SubscriptionStatus.PAST_DUE
     );
   }
 
@@ -465,7 +470,88 @@ async function expireTrialSubscription(
     },
   });
 }
+/**
+ * Author: Prem Singh
+ * Purpose: Synchronizes ROOTYM subscription billing-period dates
+ * with authoritative Razorpay dates after a successful renewal.
+ */
+async function syncRenewalPeriod(
+  subscriptionId: string,
+  razorpaySubscriptionId: string
+) {
+  const razorpaySubscription =
+    await getRazorpaySubscription(
+      razorpaySubscriptionId
+    );
 
+  if (
+    razorpaySubscription.id !==
+    razorpaySubscriptionId
+  ) {
+    throw new Error(
+      "Razorpay subscription ID mismatch during renewal sync."
+    );
+  }
+
+  const currentStart =
+    toDate(
+      razorpaySubscription.current_start
+    );
+
+  const currentEnd =
+    toDate(
+      razorpaySubscription.current_end
+    );
+
+  if (
+    !currentStart ||
+    !currentEnd ||
+    currentEnd <= currentStart
+  ) {
+    throw new Error(
+      "Valid Razorpay renewal period dates are unavailable."
+    );
+  }
+  const existingSubscription =
+  await prisma.subscription.findUnique({
+    where: {
+      id: subscriptionId,
+    },
+    select: {
+      status: true,
+    },
+  });
+
+if (!existingSubscription) {
+  throw new Error(
+    "ROOTYM subscription not found during renewal sync."
+  );
+}
+  await prisma.subscription.update({
+    where: {
+      id: subscriptionId,
+    },
+    data: {
+      ...(
+        (
+          existingSubscription.status ===
+            SubscriptionStatus.PAST_DUE ||
+          existingSubscription.status ===
+            SubscriptionStatus.EXPIRED
+        ) &&
+        razorpaySubscription.status === "active"
+          ? {
+              status: SubscriptionStatus.ACTIVE,
+            }
+          : {}
+      ),
+      currentPeriodStart: currentStart,
+      currentPeriodEnd: currentEnd,
+      razorpayCurrentStart: currentStart,
+      razorpayCurrentEnd: currentEnd,
+    },
+  });
+}
 async function processWebhook(
   event: string,
   payload: RazorpayWebhookPayload
@@ -575,7 +661,24 @@ async function processWebhook(
       paymentEntity
     );
   }
-
+/*
+ * Sync billing period after a confirmed captured
+ * subscription renewal payment.
+ *
+ * The provider's absolute period dates make this
+ * operation idempotent for repeated webhooks.
+ */
+if (
+  event === "subscription.charged" &&
+  paymentEntity?.status === "captured" &&
+  paymentEntity.subscription_id ===
+    razorpaySubscriptionId
+) {
+  await syncRenewalPeriod(
+    subscription.id,
+    razorpaySubscriptionId
+  );
+}
   /*
    * 2. Resolve subscription lifecycle status.
    */
@@ -585,7 +688,43 @@ async function processWebhook(
   if (!newStatus) {
     return;
   }
+/*
+ * Ignore a delayed subscription.halted event when
+ * Razorpay confirms the subscription is already active.
+ *
+ * This prevents a stale halted event from downgrading
+ * a locally ACTIVE subscription after renewal recovery.
+ */
+if (
+  event === "subscription.halted" &&
+  subscription.status ===
+    SubscriptionStatus.ACTIVE
+) {
+  const latestRazorpaySubscription =
+    await getRazorpaySubscription(
+      razorpaySubscriptionId
+    );
 
+  if (
+    latestRazorpaySubscription.id !==
+    razorpaySubscriptionId
+  ) {
+    throw new Error(
+      "Razorpay subscription ID mismatch during halted-event verification."
+    );
+  }
+
+  if (
+    latestRazorpaySubscription.status ===
+    "active"
+  ) {
+    console.warn(
+      "Ignoring stale subscription.halted event because Razorpay subscription is already active."
+    );
+
+    return;
+  }
+}
   /*
    * 3. Protect the local subscription from
    *    stale/out-of-order lifecycle events.
