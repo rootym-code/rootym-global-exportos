@@ -658,55 +658,99 @@ export async function POST(
           fromPlan: true,
         },
       });
-       // Validate the captured payment against the expected ROOTYM plan.
-       const expectedPlan = planChange
-       ? planChange.toPlan
-       : await prisma.subscription.findFirst({
-           where: {
-             razorpaySubscriptionId,
-             tenantId: session.tenant.id,
-           },
-           include: {
-             plan: true,
-           },
-         }).then((sub) => sub?.plan ?? null);
- 
-     if (!expectedPlan) {
-       return NextResponse.json(
-         {
-           success: false,
-           message:
-             "ROOTYM subscription plan could not be verified.",
-         },
-         {
-           status: 404,
-         }
-       );
-     }
- 
-     const expectedAmountPaise =
-       expectedPlan.amount * 100;
- 
-     const expectedCurrency =
-       expectedPlan.currency ?? "INR";
- 
-     if (
-       razorpayPayment.amount !==
-         expectedAmountPaise ||
-       razorpayPayment.currency !==
-         expectedCurrency
-     ) {
-       return NextResponse.json(
-         {
-           success: false,
-           message:
-             "The payment amount or currency does not match the selected ROOTYM plan.",
-         },
-         {
-           status: 409,
-         }
-       );
-     }
+      // Validate the captured payment against the expected ROOTYM subscription.
+      const linkedSubscription = planChange
+        ? planChange.subscription
+        : await prisma.subscription.findFirst({
+            where: {
+              razorpaySubscriptionId,
+              tenantId: session.tenant.id,
+            },
+            include: {
+              plan: true,
+            },
+          });
+
+      if (
+        !linkedSubscription ||
+        linkedSubscription.tenantId !== session.tenant.id
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "ROOTYM subscription does not belong to the authenticated workspace.",
+          },
+          {
+            status: 403,
+          }
+        );
+      }
+
+      const expectedPlan = planChange
+        ? planChange.toPlan
+        : linkedSubscription.plan;
+
+      // Verify Razorpay customer linkage.
+      if (
+        !razorpaySubscription.customer_id ||
+        razorpaySubscription.customer_id !==
+          linkedSubscription.razorpayCustomerId
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "The Razorpay customer does not match the ROOTYM subscription.",
+          },
+          {
+            status: 403,
+          }
+        );
+      }
+
+      // Razorpay plan linkage must be present and match.
+      if (
+        !razorpaySubscription.plan_id ||
+        razorpaySubscription.plan_id !==
+          expectedPlan.razorpayPlanId
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "The Razorpay subscription plan does not match the expected ROOTYM plan.",
+          },
+          {
+            status: 400,
+          }
+        );
+      }
+
+      // Validate the captured payment amount and currency.
+      const expectedAmountPaise =
+        expectedPlan.amount * 100;
+
+      const expectedCurrency =
+        expectedPlan.currency ?? "INR";
+
+      if (
+        razorpayPayment.amount !==
+          expectedAmountPaise ||
+        razorpayPayment.currency !==
+          expectedCurrency
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "The payment amount or currency does not match the selected ROOTYM plan.",
+          },
+          {
+            status: 409,
+          }
+        );
+      }
     if (planChange) {
       /*
        * A plan-change payment must match the target
