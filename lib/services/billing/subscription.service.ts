@@ -482,6 +482,15 @@ export async function createRazorpaySubscription(
   try {
     subscription = await prisma.$transaction(
       async (tx) => {
+    
+        // Prevent concurrent subscription creation
+        // for the same tenant.
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtext(${input.tenantId})
+          )
+        `;
+    
         const latestSubscription =
           await tx.subscription.findFirst({
             where: {
