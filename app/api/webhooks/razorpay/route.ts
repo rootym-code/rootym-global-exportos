@@ -222,7 +222,6 @@ function shouldApplySubscriptionStatus(
 
   return true;
 }
-
 async function processPayment(
   tenantId: string,
   subscriptionId: string | null,
@@ -242,7 +241,6 @@ async function processPayment(
         hashtext(${payment.id})
       )
     `;
-
     // Re-read the payment AFTER acquiring the lock.
     const existingPayment =
       await tx.payment.findUnique({
@@ -250,7 +248,33 @@ async function processPayment(
           providerPaymentId: paymentId,
         },
       });
+// Validate ownership of an existing Razorpay payment.
+if (existingPayment) {
+  if (existingPayment.tenantId !== tenantId) {
+    throw new Error(
+      `Payment ownership mismatch for Razorpay payment ${paymentId}.`
+    );
+  }
+  if (
+    subscriptionId &&
+    existingPayment.subscriptionId &&
+    existingPayment.subscriptionId !== subscriptionId
+  ) {
+    throw new Error(
+      `Payment subscription mismatch for Razorpay payment ${paymentId}.`
+    );
+  }
 
+  if (
+    planChangeId &&
+    existingPayment.planChangeId &&
+    existingPayment.planChangeId !== planChangeId
+  ) {
+    throw new Error(
+      `Payment plan change mismatch for Razorpay payment ${paymentId}.`
+    );
+  }
+}
     // Captured payments must never regress to another status.
     if (
       existingPayment &&
@@ -268,7 +292,26 @@ async function processPayment(
           : payment.status === "authorized"
             ? PaymentStatus.AUTHORIZED
             : PaymentStatus.CREATED;
+// Prevent payment status regression.
+// Allow FAILED -> CAPTURED because captured is the authoritative final state.
+if (existingPayment) {
+  if (
+    existingPayment.status === PaymentStatus.FAILED &&
+    (
+      paymentStatus === PaymentStatus.CREATED ||
+      paymentStatus === PaymentStatus.AUTHORIZED
+    )
+  ) {
+    return;
+  }
 
+  if (
+    existingPayment.status === PaymentStatus.AUTHORIZED &&
+    paymentStatus === PaymentStatus.CREATED
+  ) {
+    return;
+  }
+}
     const paidAt =
       paymentStatus === PaymentStatus.CAPTURED
         ? toDate(payment.created_at)
@@ -407,6 +450,13 @@ async function processPlanChangePayment(
     paymentStatus ===
     PaymentStatus.FAILED
   ) {
+        // Do not regress a confirmed plan-change payment to FAILED.
+        if (
+          planChange.status ===
+          PlanChangeStatus.PAYMENT_CONFIRMED
+        ) {
+          return;
+        }
     /*
      * A failed plan-change payment never changes
      * the currently effective subscription.
@@ -558,17 +608,23 @@ async function processWebhook(
     payload.payload
       ?.payment?.entity;
 
-  const razorpaySubscriptionId =
-    getSubscriptionId(payload);
-
-  /*
-   * Payment-only webhook events can be handled
-   * through the subscription_id contained in the
-   * payment entity.
-   */
-  if (!razorpaySubscriptionId) {
-    return;
-  }
+      const razorpaySubscriptionId =
+      getSubscriptionId(payload);
+    
+    if (!razorpaySubscriptionId) {
+      return;
+    }
+    
+    // Validate subscription and payment linkage when both are present.
+    if (
+      subscriptionEntity?.id &&
+      paymentEntity?.subscription_id &&
+      subscriptionEntity.id !== paymentEntity.subscription_id
+    ) {
+      throw new Error(
+        "Webhook subscription ID does not match payment subscription ID."
+      );
+    }
 
   /*
    * A Razorpay subscription can represent either:
