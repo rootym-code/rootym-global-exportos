@@ -970,126 +970,134 @@ export async function POST(
     );
   }
 
-  const existingEvent =
-    await prisma.billingWebhookEvent.findUnique(
-      {
-        where: {
-          eventId,
-        },
-      }
-    );
-
-  if (existingEvent) {
-    if (
-      existingEvent.status ===
-      "PROCESSED"
-    ) {
-      return NextResponse.json(
-        {
-          success: true,
-          message:
-            "Webhook already processed.",
-        },
-        {
-          status: 200,
-        }
-      );
-    }
-
-    /*
-     * An earlier attempt exists but was not
-     * successfully processed.
-     *
-     * Continue processing instead of creating
-     * a duplicate webhook record.
-     */
-  } else {
-    await prisma.billingWebhookEvent.create({
-      data: {
-        provider:
-          "RAZORPAY",
-
-        eventId,
-
-        eventType:
-          event,
-
-        status:
-          "RECEIVED",
-
-        payload:
-          payloadJson,
-      },
-    });
-  }
-
   try {
-    await processWebhook(
-      event,
-      payload
-    );
+    return await prisma.$transaction(
+      async (tx) => {
+        // Serialize processing for this Razorpay event ID.
+        await tx.$queryRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtext(${eventId})
+          )
+        `;
 
-    await prisma.billingWebhookEvent.update({
-      where: {
-        eventId,
+        // Recheck event status AFTER acquiring the lock.
+        const existingEvent =
+          await tx.billingWebhookEvent.findUnique({
+            where: {
+              eventId,
+            },
+          });
+
+        // Another request may have processed this event
+        // while this request was waiting for the lock.
+        if (
+          existingEvent?.status ===
+          "PROCESSED"
+        ) {
+          return NextResponse.json(
+            {
+              success: true,
+              message:
+                "Webhook already processed.",
+            },
+            {
+              status: 200,
+            }
+          );
+        }
+
+        // Create event record if it does not exist.
+        if (!existingEvent) {
+          await tx.billingWebhookEvent.create({
+            data: {
+              provider: "RAZORPAY",
+              eventId,
+              eventType: event,
+              status: "RECEIVED",
+              payload: payloadJson,
+            },
+          });
+        }
+
+        try {
+          // Process the webhook while the event lock
+          // remains held by this transaction.
+          await processWebhook(
+            event,
+            payload
+          );
+
+          await tx.billingWebhookEvent.update({
+            where: {
+              eventId,
+            },
+            data: {
+              status: "PROCESSED",
+              processedAt: new Date(),
+              errorMessage: null,
+            },
+          });
+
+          return NextResponse.json(
+            {
+              success: true,
+              message:
+                "Razorpay webhook processed successfully.",
+            },
+            {
+              status: 200,
+            }
+          );
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Unable to process Razorpay webhook.";
+
+          console.error(
+            "Razorpay webhook processing failed:",
+            error
+          );
+
+          await tx.billingWebhookEvent.update({
+            where: {
+              eventId,
+            },
+            data: {
+              status: "FAILED",
+              errorMessage: message,
+            },
+          });
+
+          // Return 500 so Razorpay can retry.
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                "Razorpay webhook processing failed.",
+            },
+            {
+              status: 500,
+            }
+          );
+        }
       },
-
-      data: {
-        status:
-          "PROCESSED",
-
-        processedAt:
-          new Date(),
-
-        errorMessage:
-          null,
-      },
-    });
-
-    return NextResponse.json(
       {
-        success: true,
-        message:
-          "Razorpay webhook processed successfully.",
-      },
-      {
-        status: 200,
+        maxWait: 10000,
+        timeout: 30000,
       }
     );
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Unable to process Razorpay webhook.";
-
     console.error(
-      "Razorpay webhook processing failed:",
+      "Razorpay webhook lock/transaction failed:",
       error
     );
 
-    await prisma.billingWebhookEvent.update({
-      where: {
-        eventId,
-      },
-
-      data: {
-        status:
-          "FAILED",
-
-        errorMessage:
-          message,
-      },
-    });
-
-    /*
-     * Return a non-2xx response so Razorpay can
-     * retry the webhook delivery.
-     */
     return NextResponse.json(
       {
         success: false,
         message:
-          "Razorpay webhook processing failed.",
+          "Unable to process Razorpay webhook.",
       },
       {
         status: 500,
