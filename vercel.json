@@ -1,8 +1,13 @@
+
 {
-    "crons": [
-      {
-        "path": "/api/cron/billing/plan-change",
-        "schedule": "0 0 * * *"
-      }
-    ]
-  }
+  "crons": [
+    {
+      "path": "/api/cron/billing/plan-change",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/razorpay-webhook-recovery",
+      "schedule": "30 0 * * *"
+    }
+  ]
+}
