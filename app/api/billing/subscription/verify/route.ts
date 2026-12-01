@@ -658,7 +658,55 @@ export async function POST(
           fromPlan: true,
         },
       });
-
+       // Validate the captured payment against the expected ROOTYM plan.
+       const expectedPlan = planChange
+       ? planChange.toPlan
+       : await prisma.subscription.findFirst({
+           where: {
+             razorpaySubscriptionId,
+             tenantId: session.tenant.id,
+           },
+           include: {
+             plan: true,
+           },
+         }).then((sub) => sub?.plan ?? null);
+ 
+     if (!expectedPlan) {
+       return NextResponse.json(
+         {
+           success: false,
+           message:
+             "ROOTYM subscription plan could not be verified.",
+         },
+         {
+           status: 404,
+         }
+       );
+     }
+ 
+     const expectedAmountPaise =
+       expectedPlan.amount * 100;
+ 
+     const expectedCurrency =
+       expectedPlan.currency ?? "INR";
+ 
+     if (
+       razorpayPayment.amount !==
+         expectedAmountPaise ||
+       razorpayPayment.currency !==
+         expectedCurrency
+     ) {
+       return NextResponse.json(
+         {
+           success: false,
+           message:
+             "The payment amount or currency does not match the selected ROOTYM plan.",
+         },
+         {
+           status: 409,
+         }
+       );
+     }
     if (planChange) {
       /*
        * A plan-change payment must match the target
