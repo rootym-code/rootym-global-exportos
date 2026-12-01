@@ -477,8 +477,10 @@ export async function createRazorpaySubscription(
    * and becomes ACTIVE only after successful
    * Razorpay payment verification/webhook processing.
    */
-  const subscription =
-    await prisma.$transaction(
+  let subscription;
+
+  try {
+    subscription = await prisma.$transaction(
       async (tx) => {
         const latestSubscription =
           await tx.subscription.findFirst({
@@ -586,6 +588,27 @@ export async function createRazorpaySubscription(
       }
     );
 
+  } catch (error) {
+    try {
+      await razorpayRequest(
+        `/subscriptions/${razorpaySubscription.id}/cancel`,
+        {
+          method: "POST",
+          body: {
+            cancel_at_cycle_end: false,
+          },
+        }
+      );
+    } catch (cleanupError) {
+      console.error(
+        "Failed to cancel orphaned Razorpay subscription:",
+        razorpaySubscription.id,
+        cleanupError
+      );
+    }
+
+    throw error;
+  }
   return {
     subscription,
 
@@ -602,8 +625,6 @@ export async function createRazorpaySubscription(
     },
   };
 }
-
-
 /**
  * Author: Prem Singh
  * Purpose: Cancels the authenticated tenant's active ROOTYM Razorpay subscription, either immediately or at the end of the current billing cycle.
