@@ -194,7 +194,9 @@ function shouldApplySubscriptionStatus(
       newStatus ===
         SubscriptionStatus.ACTIVE ||
       newStatus ===
-        SubscriptionStatus.PAST_DUE
+        SubscriptionStatus.PAST_DUE ||
+      newStatus ===
+        SubscriptionStatus.CANCELED
     );
   }
 
