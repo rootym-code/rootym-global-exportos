@@ -542,18 +542,6 @@ export async function createRazorpaySubscription(
           }
         }
 
-        if (trialSubscription) {
-          await tx.subscription.update({
-            where: {
-              id: trialSubscription.id,
-            },
-            data: {
-              status:
-                SubscriptionStatus.EXPIRED,
-            },
-          });
-        }
-
         return tx.subscription.create({
           data: {
             tenantId:
