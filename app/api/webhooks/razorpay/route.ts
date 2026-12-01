@@ -232,131 +232,121 @@ async function processPayment(
   if (!payment.id) {
     return;
   }
+  
+  const paymentId = payment.id;
+  
+  await prisma.$transaction(async (tx) => {
+    // Serialize all webhook processing for the same Razorpay Payment ID.
+    await tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(
+        hashtext(${payment.id})
+      )
+    `;
 
-  const existingPayment =
-    await prisma.payment.findUnique({
-      where: {
-        providerPaymentId:
-          payment.id,
+    // Re-read the payment AFTER acquiring the lock.
+    const existingPayment =
+      await tx.payment.findUnique({
+        where: {
+          providerPaymentId: paymentId,
+        },
+      });
+
+    // Captured payments must never regress to another status.
+    if (
+      existingPayment &&
+      existingPayment.status ===
+        PaymentStatus.CAPTURED
+    ) {
+      return;
+    }
+
+    const paymentStatus =
+      payment.status === "captured"
+        ? PaymentStatus.CAPTURED
+        : payment.status === "failed"
+          ? PaymentStatus.FAILED
+          : payment.status === "authorized"
+            ? PaymentStatus.AUTHORIZED
+            : PaymentStatus.CREATED;
+
+    const paidAt =
+      paymentStatus === PaymentStatus.CAPTURED
+        ? toDate(payment.created_at)
+        : null;
+
+    const failedAt =
+      paymentStatus === PaymentStatus.FAILED
+        ? toDate(payment.created_at)
+        : null;
+
+    const commonData = {
+      subscriptionId:
+        subscriptionId ??
+        existingPayment?.subscriptionId ??
+        null,
+
+      planChangeId:
+        planChangeId ??
+        existingPayment?.planChangeId ??
+        null,
+
+      providerOrderId:
+        payment.order_id ??
+        existingPayment?.providerOrderId ??
+        null,
+
+      providerInvoiceId:
+        payment.invoice_id ??
+        existingPayment?.providerInvoiceId ??
+        null,
+
+      providerSubscriptionId:
+        payment.subscription_id ??
+        existingPayment?.providerSubscriptionId ??
+        null,
+
+      amount:
+        payment.amount ??
+        existingPayment?.amount ??
+        0,
+
+      currency:
+        payment.currency ??
+        existingPayment?.currency ??
+        "INR",
+
+      status: paymentStatus,
+
+      paidAt,
+
+      failedAt,
+
+      failureCode:
+        payment.error_code ?? null,
+
+      failureReason:
+        payment.error_description ?? null,
+    };
+
+    if (existingPayment) {
+      await tx.payment.update({
+        where: {
+          id: existingPayment.id,
+        },
+        data: commonData,
+      });
+
+      return;
+    }
+
+    await tx.payment.create({
+      data: {
+        tenantId,
+        ...commonData,
+        provider: "RAZORPAY",
+        providerPaymentId: paymentId,
       },
     });
-
-  /*
-   * Payment processing is idempotent.
-   *
-   * Once a payment is captured, a duplicate
-   * webhook must not alter it.
-   */
-  if (
-    existingPayment &&
-    existingPayment.status ===
-      PaymentStatus.CAPTURED
-  ) {
-    return;
-  }
-
-  const paymentStatus =
-    payment.status === "captured"
-      ? PaymentStatus.CAPTURED
-      : payment.status === "failed"
-        ? PaymentStatus.FAILED
-        : payment.status ===
-            "authorized"
-          ? PaymentStatus.AUTHORIZED
-          : PaymentStatus.CREATED;
-
-  const paidAt =
-    paymentStatus ===
-    PaymentStatus.CAPTURED
-      ? toDate(
-          payment.created_at
-        )
-      : null;
-
-  const failedAt =
-    paymentStatus ===
-    PaymentStatus.FAILED
-      ? toDate(
-          payment.created_at
-        )
-      : null;
-
-  const commonData = {
-    subscriptionId:
-      subscriptionId ??
-      existingPayment?.subscriptionId ??
-      null,
-
-    planChangeId:
-      planChangeId ??
-      existingPayment?.planChangeId ??
-      null,
-
-    providerOrderId:
-      payment.order_id ??
-      existingPayment?.providerOrderId ??
-      null,
-
-    providerInvoiceId:
-      payment.invoice_id ??
-      existingPayment?.providerInvoiceId ??
-      null,
-
-    providerSubscriptionId:
-      payment.subscription_id ??
-      existingPayment?.providerSubscriptionId ??
-      null,
-
-    amount:
-      payment.amount ??
-      existingPayment?.amount ??
-      0,
-
-    currency:
-      payment.currency ??
-      existingPayment?.currency ??
-      "INR",
-
-    status:
-      paymentStatus,
-
-    paidAt,
-
-    failedAt,
-
-    failureCode:
-      payment.error_code ??
-      null,
-
-    failureReason:
-      payment.error_description ??
-      null,
-  };
-
-  if (existingPayment) {
-    await prisma.payment.update({
-      where: {
-        id: existingPayment.id,
-      },
-
-      data: commonData,
-    });
-
-    return;
-  }
-
-  await prisma.payment.create({
-    data: {
-      tenantId,
-
-      ...commonData,
-
-      provider:
-        "RAZORPAY",
-
-      providerPaymentId:
-        payment.id,
-    },
   });
 }
 
