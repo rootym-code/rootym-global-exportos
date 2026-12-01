@@ -151,7 +151,9 @@ function getSubscriptionStatus(
   switch (event) {
     case "subscription.activated":
     case "subscription.resumed":
-      return SubscriptionStatus.ACTIVE;
+      // Lifecycle events alone must never grant paid access.
+      // Activation is handled by the verified payment flow.
+      return null;
 
     /*
      * Razorpay pending means the subscription is
