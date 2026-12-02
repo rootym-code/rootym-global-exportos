@@ -39,6 +39,17 @@ export async function POST(
   request: Request,
 ) {
   try {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Not found.",
+        },
+        {
+          status: 404,
+        }
+      );
+    }
     const cookieStore = await cookies();
 
     const token = cookieStore.get(
