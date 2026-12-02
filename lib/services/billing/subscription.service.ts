@@ -288,7 +288,7 @@ export async function createRazorpaySubscription(
    * Active and past-due subscriptions continue to
    * block a new initial checkout.
    */
-  const existingSubscription =
+  let existingSubscription =
     await prisma.subscription.findFirst({
       where: {
         tenantId: input.tenantId,
@@ -322,7 +322,50 @@ export async function createRazorpaySubscription(
       `The ROOTYM ${input.billingInterval.toLowerCase()} plan is not connected to a Razorpay plan.`
     );
   }
+// Automatically clear an outdated pending checkout
+// when Razorpay confirms it is still in "created" status.
+if (
+  existingSubscription?.status ===
+    SubscriptionStatus.PENDING &&
+  existingSubscription.razorpaySubscriptionId
+) {
+  const pendingRazorpaySubscription =
+    await getRazorpaySubscription(
+      existingSubscription.razorpaySubscriptionId
+    );
 
+  const pendingPlanMatches =
+    existingSubscription.billingInterval ===
+      input.billingInterval &&
+    pendingRazorpaySubscription.plan_id ===
+      plan.razorpayPlanId;
+
+  if (
+    !pendingPlanMatches &&
+    pendingRazorpaySubscription.status === "created"
+  ) {
+    await razorpayRequest(
+      `/subscriptions/${existingSubscription.razorpaySubscriptionId}/cancel`,
+      {
+        method: "POST",
+        body: {
+          cancel_at_cycle_end: false,
+        },
+      }
+    );
+
+    await prisma.subscription.update({
+      where: {
+        id: existingSubscription.id,
+      },
+      data: {
+        status: SubscriptionStatus.EXPIRED,
+      },
+    });
+
+    existingSubscription = null;
+  }
+}
   if (
     existingSubscription?.status ===
     SubscriptionStatus.PENDING
